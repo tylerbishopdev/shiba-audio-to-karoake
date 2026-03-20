@@ -1,0 +1,207 @@
+openapi: 3.1.0
+info:
+  title: Shiba Audio-to-Karaoke API
+  description: >
+    REST API for generating karaoke videos from audio files or URLs.
+    Accepts audio input, performs vocal separation and lyric transcription,
+    and produces a karaoke-style MP4 video with synchronized lyrics.
+  version: 1.0.0
+  contact:
+    name: Shiba Audio-to-Karaoke
+
+servers:
+  - url: http://localhost:5000
+    description: Local development server
+
+paths:
+  /api/jobs/url:
+    post:
+      operationId: createJobFromUrl
+      summary: Create a karaoke job from a URL
+      description: >
+        Submit a publicly accessible audio or video URL (e.g., an open.video link)
+        to generate a karaoke video. Returns a job ID for polling.
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              required:
+                - url
+              properties:
+                url:
+                  type: string
+                  format: uri
+                  description: Public URL of the audio or video file
+                  example: "https://open.video/v/my-song"
+      responses:
+        "200":
+          description: Job created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobCreated"
+        "400":
+          description: Invalid or missing URL
+        "500":
+          description: Server error
+
+  /api/jobs/upload:
+    post:
+      operationId: createJobFromUpload
+      summary: Create a karaoke job from an uploaded audio file
+      description: >
+        Upload an audio file to generate a karaoke video. Supports common
+        audio formats (MP3, WAV, FLAC, etc.). Returns a job ID for polling.
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              required:
+                - audio
+              properties:
+                audio:
+                  type: string
+                  format: binary
+                  description: The audio file to process
+      responses:
+        "200":
+          description: Job created successfully
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/JobCreated"
+        "400":
+          description: Missing or invalid audio file
+        "500":
+          description: Server error
+
+  /api/jobs:
+    get:
+      operationId: listJobs
+      summary: List all karaoke generation jobs
+      description: Returns an array of all jobs with their current status.
+      responses:
+        "200":
+          description: List of jobs
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: "#/components/schemas/Job"
+
+  /api/jobs/{id}:
+    get:
+      operationId: getJobStatus
+      summary: Get job status
+      description: >
+        Retrieve the current status of a karaoke generation job.
+        Poll this endpoint every 1.5 seconds until status is "complete" or "error".
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The job identifier
+      responses:
+        "200":
+          description: Job details
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Job"
+        "404":
+          description: Job not found
+
+  /api/video/{id}/stream:
+    get:
+      operationId: streamVideo
+      summary: Stream the karaoke video
+      description: Returns the generated karaoke video as a streamable MP4.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The job identifier
+      responses:
+        "200":
+          description: Video stream
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Video not found or job not complete
+
+  /api/video/{id}/download:
+    get:
+      operationId: downloadVideo
+      summary: Download the karaoke video
+      description: >
+        Download the generated karaoke video as an MP4 file.
+        The filename will be karaoke_{title|id}.mp4.
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+          description: The job identifier
+      responses:
+        "200":
+          description: MP4 file download
+          headers:
+            Content-Disposition:
+              schema:
+                type: string
+                example: 'attachment; filename="karaoke_my-song.mp4"'
+          content:
+            video/mp4:
+              schema:
+                type: string
+                format: binary
+        "404":
+          description: Video not found or job not complete
+
+components:
+  schemas:
+    JobCreated:
+      type: object
+      required:
+        - id
+      properties:
+        id:
+          type: string
+          description: Unique job identifier
+          example: "abc123"
+
+    Job:
+      type: object
+      required:
+        - id
+        - status
+      properties:
+        id:
+          type: string
+          description: Unique job identifier
+          example: "abc123"
+        status:
+          type: string
+          enum:
+            - queued
+            - processing
+            - complete
+            - error
+          description: Current job status
+        title:
+          type: string
+          description: Title of the audio/video (when available)
+          example: "My Song"
