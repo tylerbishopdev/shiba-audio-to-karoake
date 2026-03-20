@@ -1,0 +1,256 @@
+# Shiba Audio-to-Karaoke — Full Documentation
+
+> A web application that generates karaoke videos from audio files or video URLs with AI-powered lyric transcription and vocal separation.
+
+## Overview
+
+This app accepts audio files (upload) or video/audio URLs (e.g., open.video links) and produces karaoke-style videos with synchronized lyrics. The frontend is a React single-page application; the backend exposes a REST API on port 5000.
+
+## Architecture
+
+```
+┌─────────────────┐     ┌──────────────────────────────┐
+│  React Frontend │────▶│  Backend API (port 5000)     │
+│  (Static SPA)   │     │                              │
+│                 │◀────│  - Audio extraction           │
+│  - URL input    │     │  - Vocal separation           │
+│  - File upload  │     │  - Lyric transcription (AI)   │
+│  - Job polling  │     │  - Video rendering            │
+│  - Video player │     │  - File serving               │
+└─────────────────┘     └──────────────────────────────┘
+```
+
+## API Reference
+
+### POST /api/jobs/url
+
+Create a karaoke generation job from a publicly accessible URL.
+
+**Request:**
+```http
+POST /api/jobs/url
+Content-Type: application/json
+
+{
+  "url": "https://videos.example.org/v/my-video"
+}
+```
+
+**Response (200):**
+```json
+{
+  "id": "abc123"
+}
+```
+
+**Errors:**
+- 400: Invalid or missing URL
+- 500: Server error during job creation
+
+---
+
+### POST /api/jobs/upload
+
+Create a karaoke generation job from an uploaded audio file.
+
+**Request:**
+```http
+POST /api/jobs/upload
+Content-Type: multipart/form-data
+
+audio=@song.mp3
+```
+
+**Response (200):**
+```json
+{
+  "id": "abc123"
+}
+```
+
+**Errors:**
+- 400: Missing or invalid audio file
+- 500: Server error during upload processing
+
+---
+
+### GET /api/jobs
+
+List all karaoke generation jobs.
+
+**Response (200):**
+```json
+[
+  {
+    "id": "abc123",
+    "status": "complete",
+    "title": "My Song"
+  },
+  {
+    "id": "def456",
+    "status": "processing"
+  }
+]
+```
+
+---
+
+### GET /api/jobs/{id}
+
+Get the status and details of a specific job.
+
+**Path Parameters:**
+- `id` (string, required): The job identifier
+
+**Response (200):**
+```json
+{
+  "id": "abc123",
+  "status": "complete",
+  "title": "My Song"
+}
+```
+
+**Job Status Values:**
+| Status | Description |
+|---|---|
+| `queued` | Job is waiting to be processed |
+| `processing` | Audio is being separated and lyrics transcribed |
+| `complete` | Karaoke video is ready for streaming/download |
+| `error` | Job failed; check error details |
+
+**Errors:**
+- 404: Job not found
+
+---
+
+### GET /api/video/{id}/stream
+
+Stream the generated karaoke video.
+
+**Path Parameters:**
+- `id` (string, required): The job identifier
+
+**Response:** Video stream (Content-Type: video/mp4)
+
+**Errors:**
+- 404: Video not found or job not complete
+
+---
+
+### GET /api/video/{id}/download
+
+Download the generated karaoke video as an MP4 file.
+
+**Path Parameters:**
+- `id` (string, required): The job identifier
+
+**Response:** MP4 file download (Content-Disposition: attachment; filename=karaoke_{title|id}.mp4)
+
+**Errors:**
+- 404: Video not found or job not complete
+
+---
+
+## Agent Integration Patterns
+
+### Pattern 1: URL-based Generation (Simplest)
+
+```python
+import requests, time
+
+BASE = "http://localhost:5000"
+
+# Step 1: Submit URL
+resp = requests.post(f"{BASE}/api/jobs/url", json={"url": "https://open.video/v/example"})
+job_id = resp.json()["id"]
+
+# Step 2: Poll for completion
+while True:
+    job = requests.get(f"{BASE}/api/jobs/{job_id}").json()
+    if job["status"] in ("complete", "error"):
+        break
+    time.sleep(1.5)
+
+# Step 3: Download result
+if job["status"] == "complete":
+    video = requests.get(f"{BASE}/api/video/{job_id}/download")
+    with open("karaoke.mp4", "wb") as f:
+        f.write(video.content)
+```
+
+### Pattern 2: File Upload
+
+```python
+import requests, time
+
+BASE = "http://localhost:5000"
+
+# Step 1: Upload audio file
+with open("song.mp3", "rb") as f:
+    resp = requests.post(f"{BASE}/api/jobs/upload", files={"audio": f})
+job_id = resp.json()["id"]
+
+# Step 2: Poll and download (same as Pattern 1)
+```
+
+### Pattern 3: Batch Processing
+
+```python
+urls = ["https://open.video/v/song1", "https://open.video/v/song2"]
+job_ids = []
+
+# Submit all jobs
+for url in urls:
+    resp = requests.post(f"{BASE}/api/jobs/url", json={"url": url})
+    job_ids.append(resp.json()["id"])
+
+# Poll all jobs
+for job_id in job_ids:
+    while True:
+        job = requests.get(f"{BASE}/api/jobs/{job_id}").json()
+        if job["status"] in ("complete", "error"):
+            break
+        time.sleep(2)
+```
+
+### MCP / Tool-Use Integration
+
+An agent with HTTP tool access can interact with this API directly:
+
+1. **Tool: http_post** → `POST /api/jobs/url` with `{"url": "..."}` → extract `id`
+2. **Tool: http_get** → `GET /api/jobs/{id}` → check `status` field
+3. **Tool: http_get** → `GET /api/video/{id}/download` → retrieve video
+
+### Webhook / Polling Recommendation
+
+The API uses polling (no webhooks). Recommended poll interval: **1.5 seconds** for active jobs, **5 seconds** for the job list.
+
+## Frontend Details
+
+- Built with React 18 + Vite
+- UI: TailwindCSS + Radix UI primitives (Dialog, Tabs, Toast, Tooltip, Dropdown)
+- State management: TanStack Query (React Query) for server state
+- Two input modes: URL tab and Upload tab
+- Real-time job status polling with automatic refetch
+- Video preview with HTML5 video player
+- Download button generates `karaoke_{title}.mp4`
+
+## File Structure
+
+```
+/
+├── index.html              # SPA entry point
+├── assets/
+│   ├── index-*.js          # Bundled React app (~295KB)
+│   ├── index-*.css         # Bundled styles (~66KB)
+│   └── images/             # Static assets
+│       ├── logo-tl.png
+│       ├── oc-v.png
+│       ├── ovicon.png
+│       └── image-asset.png
+├── llms.txt                # Concise AI-readable summary
+├── llms-full.txt           # This file — full documentation
+├── CLAUDE.md               # Claude Code agent configuration
+└── openapi.yaml            # OpenAPI 3.1 specification
+```

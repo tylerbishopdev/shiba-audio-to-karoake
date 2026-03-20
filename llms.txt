@@ -1,0 +1,70 @@
+# Shiba Audio-to-Karaoke
+
+> A web application that generates karaoke videos from audio files or video URLs with AI-powered lyric transcription and vocal separation.
+
+## Overview
+
+This app accepts audio files (upload) or video/audio URLs (e.g., open.video links) and produces karaoke-style videos with synchronized lyrics. The frontend is a React single-page application; the backend exposes a REST API on port 5000.
+
+## API Base URL
+
+The API runs at the same origin as the frontend, defaulting to port 5000 in development.
+
+## API Endpoints
+
+### Create a karaoke job from a URL
+- `POST /api/jobs/url`
+- Content-Type: `application/json`
+- Body: `{ "url": "<video-or-audio-url>" }`
+- Returns: `{ "id": "<job-id>" }`
+- Use this for open.video links or any publicly accessible audio/video URL.
+
+### Create a karaoke job from an uploaded file
+- `POST /api/jobs/upload`
+- Content-Type: `multipart/form-data`
+- Form field: `audio` (the audio file)
+- Returns: `{ "id": "<job-id>" }`
+
+### List all jobs
+- `GET /api/jobs`
+- Returns: array of job objects
+
+### Get job status
+- `GET /api/jobs/{id}`
+- Returns: job object with `status` field (`queued`, `processing`, `complete`, `error`)
+- Poll every 1-2 seconds until `status` is `complete` or `error`.
+
+### Stream karaoke video
+- `GET /api/video/{id}/stream`
+- Returns: video stream (MP4)
+
+### Download karaoke video
+- `GET /api/video/{id}/download`
+- Returns: MP4 file as attachment (`karaoke_{title|id}.mp4`)
+
+## Typical Agent Workflow
+
+1. Submit a job via `POST /api/jobs/url` with a URL, or `POST /api/jobs/upload` with an audio file.
+2. Extract the `id` from the response.
+3. Poll `GET /api/jobs/{id}` every 1.5 seconds until `status` is `complete`.
+4. Retrieve the result via `GET /api/video/{id}/stream` or `GET /api/video/{id}/download`.
+
+## Tech Stack
+
+- **Frontend**: React, Vite, TailwindCSS, Radix UI, TanStack Query
+- **Backend**: REST API (port 5000) handling audio processing, vocal separation, lyric transcription, and video rendering
+- **Build**: Static site output (index.html + bundled JS/CSS in /assets)
+
+## Project Structure
+
+```
+index.html          — Entry point (SPA shell)
+assets/
+  index-*.js        — Bundled React application
+  index-*.css       — Bundled styles
+  images/           — Static image assets (logos, icons)
+llms.txt            — This file (AI/agent-readable project description)
+llms-full.txt       — Extended documentation with OpenAPI spec
+CLAUDE.md           — Claude Code agent instructions
+openapi.yaml        — OpenAPI 3.1 specification for the backend API
+```
